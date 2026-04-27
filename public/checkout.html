@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SDV Feature Store – Payment</title>
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: linear-gradient(135deg, #0A0A0F, #1A1A2E, #0A0A0F);
+      color: #fff;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .card {
+      background: rgba(20, 20, 32, 0.95);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 20px;
+      padding: 48px;
+      max-width: 440px;
+      width: 90%;
+      text-align: center;
+      box-shadow: 0 24px 64px rgba(0,0,0,0.5);
+    }
+    .icon { font-size: 48px; margin-bottom: 16px; }
+    h1 { font-size: 22px; font-weight: 600; margin-bottom: 6px; }
+    .sub { color: #6B7280; font-size: 14px; margin-bottom: 28px; }
+    .price { font-size: 36px; font-weight: 700; color: #A855F7; margin-bottom: 28px; }
+    .btn {
+      background: linear-gradient(135deg, #A855F7, #7C3AED);
+      border: none; color: #fff; font-size: 16px; font-weight: 600;
+      padding: 14px 40px; border-radius: 12px; cursor: pointer;
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .btn:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(168,85,247,0.4); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; box-shadow: none; }
+    #status { margin-top: 24px; font-size: 14px; min-height: 20px; }
+    .success { color: #22C55E; }
+    .error   { color: #EF4444; }
+    .spinner {
+      display: inline-block; width: 18px; height: 18px;
+      border: 2px solid rgba(255,255,255,0.2);
+      border-top-color: #A855F7;
+      border-radius: 50%;
+      animation: spin 0.6s linear infinite;
+      vertical-align: middle; margin-right: 8px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon" id="productIcon">🚗</div>
+    <h1 id="productName">Loading…</h1>
+    <p class="sub" id="productDesc"></p>
+    <div class="price" id="productPrice"></div>
+    <button class="btn" id="payBtn" disabled>Pay Now</button>
+    <div id="status"></div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const amount   = parseFloat(params.get('amount') || '0');
+    const name     = params.get('name') || 'Feature';
+    const orderId  = params.get('order_id') || '';
+    const rzpKey   = params.get('key') || '';
+
+    document.getElementById('productName').textContent = name;
+    document.getElementById('productDesc').textContent = 'SDV Feature Store – Premium Feature';
+    document.getElementById('productPrice').textContent = '₹' + amount;
+
+    const statusEl = document.getElementById('status');
+    const payBtn   = document.getElementById('payBtn');
+
+    if (!orderId || !rzpKey) {
+      statusEl.innerHTML = '<span class="error">Missing order details. Please try again from the app.</span>';
+    } else {
+      payBtn.disabled = false;
+    }
+
+    payBtn.addEventListener('click', () => {
+      payBtn.disabled = true;
+      statusEl.innerHTML = '<span class="spinner"></span> Opening Razorpay…';
+
+      const options = {
+        key: rzpKey,
+        amount: amount * 100,
+        currency: 'INR',
+        name: 'SDV Feature Store',
+        description: name,
+        order_id: orderId,
+        theme: { color: '#A855F7' },
+        handler: async function (response) {
+          statusEl.innerHTML = '<span class="spinner"></span> Verifying payment…';
+          try {
+            const res = await fetch('/api/verify-payment', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                razorpay_order_id:   response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature:  response.razorpay_signature,
+              }),
+            });
+            const data = await res.json();
+            if (data.success) {
+              statusEl.innerHTML = '<span class="success">✅ Payment successful! Feature activated. You can close this window.</span>';
+            } else {
+              statusEl.innerHTML = '<span class="error">❌ Verification failed. Contact support.</span>';
+            }
+          } catch (e) {
+            statusEl.innerHTML = '<span class="error">❌ Error: ' + e.message + '</span>';
+          }
+          payBtn.disabled = true;
+        },
+        modal: {
+          ondismiss: function () {
+            statusEl.innerHTML = '<span class="error">Payment cancelled.</span>';
+            payBtn.disabled = false;
+          },
+        },
+      };
+
+      const rzp = new Razorpay(options);
+      rzp.open();
+    });
+  </script>
+</body>
+</html>
